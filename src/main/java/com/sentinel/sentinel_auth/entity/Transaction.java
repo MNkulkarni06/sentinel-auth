@@ -5,7 +5,12 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "audit_logs")
+@Table(
+        name = "audit_logs",
+        indexes = {
+                @Index(name = "idx_audit_user_timestamp", columnList = "user_id, timestamp")
+        }
+)
 public class Transaction {
 
     @Id
@@ -15,7 +20,7 @@ public class Transaction {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    @Column(nullable = false, precision = 10, scale = 2)
+    @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
     @Column(name = "mcc_code", nullable = false, length = 10)
@@ -23,78 +28,29 @@ public class Transaction {
 
     @Column(nullable = false, length = 50)
     private String status;
-    @Column(name = "reason_for_rejection", length = 255)
-    private String reasonForRejection;
+
+    @Column(name = "rejection_reason", length = 255)
+    private String rejectionReason;
 
     @Column(nullable = false)
     private LocalDateTime timestamp;
 
-    public Transaction() {
-        this.timestamp = LocalDateTime.now();
-    }
+    public Transaction() {}
 
-    public Transaction(Long userId, BigDecimal amount, String mccCode, String status, String reasonForRejection, LocalDateTime timestamp) {
+    public Transaction(Long userId, BigDecimal amount, String mccCode, String status, String rejectionReason, LocalDateTime timestamp) {
         this.userId = userId;
         this.amount = amount;
         this.mccCode = mccCode;
         this.status = status;
-        this.reasonForRejection = reasonForRejection;
-        this.timestamp = (timestamp != null) ? timestamp : LocalDateTime.now();
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public Long getUserId() {
-        return userId;
-    }
-
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
-
-    public BigDecimal getAmount() {
-        return amount;
-    }
-
-    public void setAmount(BigDecimal amount) {
-        this.amount = amount;
-    }
-
-    public String getMccCode() {
-        return mccCode;
-    }
-
-    public void setMccCode(String mccCode) {
-        this.mccCode = mccCode;
-    }
-
-    public String getStatus() {
-        return status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public String getReasonForRejection() {
-        return reasonForRejection;
-    }
-
-    public void setReasonForRejection(String reasonForRejection) {
-        this.reasonForRejection = reasonForRejection;
-    }
-
-    public LocalDateTime getTimestamp() {
-        return timestamp;
-    }
-
-    public void setTimestamp(LocalDateTime timestamp) {
+        this.rejectionReason = rejectionReason;
         this.timestamp = timestamp;
     }
+
+    public Long getId() { return id; }
+    public Long getUserId() { return userId; }
+    public BigDecimal getAmount() { return amount; }
+    public String getMccCode() { return mccCode; }
+    public String getStatus() { return status; }
+    public String getRejectionReason() { return rejectionReason; }
+    public LocalDateTime getTimestamp() { return timestamp; }
 }

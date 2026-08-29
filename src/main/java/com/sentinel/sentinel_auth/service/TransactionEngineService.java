@@ -8,11 +8,13 @@ import com.sentinel.sentinel_auth.entity.User;
 import com.sentinel.sentinel_auth.repository.RestrictionRepository;
 import com.sentinel.sentinel_auth.repository.TransactionRepository;
 import com.sentinel.sentinel_auth.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
+import java.util.Optional;
 
 @Service
 public class TransactionEngineService {
@@ -31,7 +33,8 @@ public class TransactionEngineService {
 
     @Transactional
     public TransactionResponseDTO evaluateTransaction(TransactionRequestDTO request) {
-        User user = userRepository.findById(request.getUserId())
+        // Concurrency Guard: Acquire Pessimistic Write Lock on User Entity
+        User user = userRepository.findByIdWithLock(request.getUserId())
                 .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + request.getUserId()));
 
         // Rule 1: Velocity Check (Reject if > 5 transactions in last 10 minutes)
@@ -46,15 +49,15 @@ public class TransactionEngineService {
             return rejectAndSave(user, request, "REJECTED_INSUFFICIENT_FUNDS", "Insufficient balance for this transaction.");
         }
 
-        // Rule 3: MCC Firewall & 48-Hour Vault Check (Safely using List to prevent NonUniqueResultException)
-        List<Restriction> restrictions = restrictionRepository.findByUserIdAndMccCode(user.getId(), request.getMccCode());
-        if (!restrictions.isEmpty()) {
-            Restriction restriction = restrictions.get(0); // Takes the primary matching restriction record
+        // Rule 3: MCC Firewall & 48-Hour Vault Check (Acquires Pessimistic Write Lock on Restriction)
+        Optional<Restriction> restrictionOpt = restrictionRepository.findByUserIdAndMccCodeWithLock(user.getId(), request.getMccCode());
+        if (restrictionOpt.isPresent()) {
+            Restriction restriction = restrictionOpt.get();
 
             if (restriction.isLocked()) {
                 LocalDateTime unlockTime = restriction.getRequestUnlockTime();
 
-                // Check if 48-hour cooling-off period has passed
+                // Auto-unlock if 48-hour cooling-off duration has elapsed
                 if (unlockTime != null && unlockTime.plusHours(48).isBefore(LocalDateTime.now())) {
                     restriction.setLocked(false);
                     restrictionRepository.save(restriction);
@@ -67,7 +70,7 @@ public class TransactionEngineService {
             }
         }
 
-        // Approval Path: Deduct Balance & Record Transaction
+        // Approval Path: Balance Deduction & Audit Persistence
         user.setCurrentBalance(user.getCurrentBalance().subtract(request.getAmount()));
         userRepository.save(user);
 
@@ -75,6 +78,11 @@ public class TransactionEngineService {
         transactionRepository.save(tx);
 
         return new TransactionResponseDTO(tx.getId(), user.getId(), "APPROVED", "Transaction Approved", user.getCurrentBalance());
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Transaction> getTransactionHistory(Long userId, Pageable pageable) {
+        return transactionRepository.findByUserIdOrderByTimestampDesc(userId, pageable);
     }
 
     private TransactionResponseDTO rejectAndSave(User user, TransactionRequestDTO request, String status, String reason) {
